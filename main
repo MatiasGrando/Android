@@ -1,0 +1,208 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
+package com.grando.servicio_de_comida
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+import androidx.compose.material3.Card
+
+// ------------------- Modelos -------------------
+
+enum class Category { MAIN, SIDE, DESSERT }
+data class Dish(val id: String, val name: String, val category: Category)
+
+enum class OrderStatus { PENDING, DELIVERED }
+data class Order(
+    val id: String = UUID.randomUUID().toString(),
+    val date: LocalDate,
+    val mainId: String,
+    val sideId: String,
+    val dessertId: String,
+    val status: OrderStatus = OrderStatus.PENDING
+)
+
+// ------------------- Repositorio (en memoria) -------------------
+
+class InMemoryOrdersRepository {
+    // Platos fijos de ejemplo
+    val dishes = listOf(
+        Dish("m1", "Pollo a la portuguesa", Category.MAIN),
+        Dish("m2", "Milanesa napolitana", Category.MAIN),
+        Dish("m3", "Pasta con salsa bolognesa", Category.MAIN),
+
+        Dish("s1", "Puré de papas", Category.SIDE),
+        Dish("s2", "Arroz", Category.SIDE),
+        Dish("s3", "Ensalada mixta", Category.SIDE),
+
+        Dish("d1", "Gelatina", Category.DESSERT),
+        Dish("d2", "Fruta", Category.DESSERT),
+        Dish("d3", "Flan", Category.DESSERT),
+    )
+
+    private val _orders = mutableStateListOf<Order>()
+    val orders: List<Order> get() = _orders
+
+    fun saveOrder(order: Order) {
+        _orders.add(order)
+    }
+
+    fun markDelivered(orderId: String) {
+        val index = _orders.indexOfFirst { it.id == orderId }
+        if (index >= 0) {
+            _orders[index] = _orders[index].copy(status = OrderStatus.DELIVERED)
+        }
+    }
+
+    fun getOrdersByDate(date: LocalDate): List<Order> =
+        _orders.filter { it.date == date }
+
+    fun getPendingByDate(date: LocalDate): List<Order> =
+        _orders.filter { it.date == date && it.status == OrderStatus.PENDING }
+}
+
+// ------------------- App -------------------
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme(colorScheme = lightColorScheme()) {
+                val repo = remember { InMemoryOrdersRepository() }
+                App(repo)
+            }
+        }
+    }
+}
+
+@Composable
+fun App(repo: InMemoryOrdersRepository) {
+    var tab by remember { mutableStateOf(0) } // 0 = Elegir menú, 1 = Pedidos
+    Scaffold(
+        topBar = {
+            Column {
+                TopAppBar(title = { Text("Menú y Pedidos") })
+                TabRow(selectedTabIndex = tab) {
+                    Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Elegir menú") })
+                    Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Pedidos") })
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(Modifier.padding(innerPadding)) {
+            when (tab) {
+                0 -> MenuScreen(repo)
+
+            }
+        }
+    }
+}
+
+// ------------------- Pantalla: Elegir Menú -------------------
+
+@Composable
+fun MenuScreen(repo: InMemoryOrdersRepository) {
+    val formatter = remember { DateTimeFormatter.ofPattern("EEE dd/MM") }
+    val today = remember { LocalDate.now() }
+    val dates = remember { (-1..7).map { today.plusDays(it.toLong()) } }
+
+    var selectedDate by remember { mutableStateOf(today) }
+
+    val mains = remember { repo.dishes.filter { it.category == Category.MAIN } }
+    val sides = remember { repo.dishes.filter { it.category == Category.SIDE } }
+    val desserts = remember { repo.dishes.filter { it.category == Category.DESSERT } }
+
+    var selectedMain by remember { mutableStateOf<String?>(null) }
+    var selectedSide by remember { mutableStateOf<String?>(null) }
+    var selectedDessert by remember { mutableStateOf<String?>(null) }
+
+    val canSave = selectedMain != null && selectedSide != null && selectedDessert != null
+
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Text("Elegí la fecha", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(dates.size) { i ->
+                val d = dates[i]
+                FilterChip(
+                    selected = d == selectedDate,
+                    onClick = { selectedDate = d },
+                    label = { Text(d.format(formatter)) }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Text("Plato principal", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        RadioList(items = mains, selectedId = selectedMain, onSelect = { selectedMain = it })
+
+        Spacer(Modifier.height(8.dp))
+        Text("Acompañamiento", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        RadioList(items = sides, selectedId = selectedSide, onSelect = { selectedSide = it })
+
+        Spacer(Modifier.height(8.dp))
+        Text("Postre", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        RadioList(items = desserts, selectedId = selectedDessert, onSelect = { selectedDessert = it })
+
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = {
+                repo.saveOrder(
+                    Order(
+                        date = selectedDate,
+                        mainId = selectedMain!!,
+                        sideId = selectedSide!!,
+                        dessertId = selectedDessert!!
+                    )
+                )
+                selectedMain = null
+                selectedSide = null
+                selectedDessert = null
+            },
+            enabled = canSave,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Guardar pedido")
+        }
+    }
+}
+
+@Composable
+fun RadioList(items: List<Dish>, selectedId: String?, onSelect: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        items.forEach { item ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectable(
+                        selected = item.id == selectedId,
+                        onClick = { onSelect(item.id) },
+                        role = Role.RadioButton
+                    )
+                    .padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(
+                    selected = item.id == selectedId,
+                    onClick = { onSelect(item.id) }
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(item.name)
+            }
+        }
+    }
+}
